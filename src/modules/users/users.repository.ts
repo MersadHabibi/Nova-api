@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DatabaseService } from '../../database/database.service';
-import { users } from '../../database/schema/user.schema';
+import { users } from '../../database/schema/users.schema';
 
 @Injectable()
 export class UsersRepository {

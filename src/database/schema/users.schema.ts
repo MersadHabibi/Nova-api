@@ -5,5 +5,7 @@ export const users = pgTable('users', {
 
   email: varchar('email', {
     length: 255,
-  }).notNull(),
+  })
+    .notNull()
+    .unique(),
 });
