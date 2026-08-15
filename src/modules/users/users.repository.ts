@@ -1,17 +1,33 @@
 import { Injectable } from '@nestjs/common';
-import { DatabaseService } from '../../database/database.service';
-import { users } from '../../database/schema/users.schema';
-import { CreateUserDto } from './dto/create-user.dto';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { User } from '../../database/entities/user.entity';
 
 @Injectable()
 export class UsersRepository {
-  constructor(private readonly database: DatabaseService) {}
+  constructor(
+    @InjectRepository(User)
+    private readonly users: Repository<User>,
+  ) {}
 
-  async findAll() {
-    return this.database.db.select().from(users);
+  async findById(id: number) {
+    return this.users.findOne({ where: { id } });
   }
 
-  async create(dto: CreateUserDto) {
-    return this.database.db.insert(users).values(dto).returning();
+  async findByEmail(email: string) {
+    return this.users.findOne({ where: { email: email.toLowerCase() } });
+  }
+
+  async findByUsername(username: string) {
+    return this.users.findOne({ where: { username } });
+  }
+
+  async createUser(data: {
+    email: string;
+    username: string;
+    passwordHash: string;
+  }) {
+    const user = this.users.create(data);
+    return this.users.save(user);
   }
 }

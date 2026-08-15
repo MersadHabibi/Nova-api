@@ -1,16 +1,24 @@
 import { Injectable } from '@nestjs/common';
+import { User } from '../../database/entities/user.entity';
 import { UsersRepository } from './users.repository';
-import { CreateUserDto } from './dto/create-user.dto';
+
+export function toPublicUser(user: Pick<User, 'id' | 'email' | 'username'>) {
+  return {
+    id: user.id,
+    email: user.email,
+    username: user.username,
+  };
+}
 
 @Injectable()
 export class UsersService {
   constructor(private readonly usersRepository: UsersRepository) {}
 
-  async findAll() {
-    return this.usersRepository.findAll();
+  async getMe(user: User) {
+    return toPublicUser(user);
   }
 
-  async create(dto: CreateUserDto) {
-    return this.usersRepository.create(dto);
+  async findById(id: number) {
+    return this.usersRepository.findById(id);
   }
 }
