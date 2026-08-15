@@ -1,25 +1,35 @@
-import { Injectable } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import { User } from '../../database/entities/user.entity';
+import { Inject, Injectable } from '@nestjs/common';
+import { eq } from 'drizzle-orm';
+import { DRIZZLE, type DrizzleDB } from '../../database/drizzle';
+import { returningOne } from '../../database/returning';
+import { users } from '../../database/schema';
 
 @Injectable()
 export class UsersRepository {
-  constructor(
-    @InjectRepository(User)
-    private readonly users: Repository<User>,
-  ) {}
+  constructor(@Inject(DRIZZLE) private readonly db: DrizzleDB) {}
 
   async findById(id: number) {
-    return this.users.findOne({ where: { id } });
+    return (
+      (await this.db.query.users.findFirst({
+        where: eq(users.id, id),
+      })) ?? null
+    );
   }
 
   async findByEmail(email: string) {
-    return this.users.findOne({ where: { email: email.toLowerCase() } });
+    return (
+      (await this.db.query.users.findFirst({
+        where: eq(users.email, email.toLowerCase()),
+      })) ?? null
+    );
   }
 
   async findByUsername(username: string) {
-    return this.users.findOne({ where: { username } });
+    return (
+      (await this.db.query.users.findFirst({
+        where: eq(users.username, username),
+      })) ?? null
+    );
   }
 
   async createUser(data: {
@@ -27,7 +37,6 @@ export class UsersRepository {
     username: string;
     passwordHash: string;
   }) {
-    const user = this.users.create(data);
-    return this.users.save(user);
+    return returningOne(await this.db.insert(users).values(data).returning());
   }
 }

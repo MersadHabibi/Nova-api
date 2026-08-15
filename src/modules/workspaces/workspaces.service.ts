@@ -5,8 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { WorkspaceRole } from '../../common/enums/workspace-role.enum';
-import { User } from '../../database/entities/user.entity';
-import { WorkspaceMember } from '../../database/entities/workspace-member.entity';
+import type { User, WorkspaceMemberWithUser } from '../../database/schema';
 import { AccessService } from '../access/access.service';
 import { CreateWorkspaceDto } from './dto/create-workspace.dto';
 import { UpdateMemberRoleDto } from './dto/update-member-role.dto';
@@ -105,7 +104,7 @@ export class WorkspacesService {
     await this.workspacesRepository.deleteMember(target.id);
   }
 
-  private toMemberResponse(member: WorkspaceMember) {
+  private toMemberResponse(member: WorkspaceMemberWithUser) {
     return {
       userId: member.userId,
       role: member.role,

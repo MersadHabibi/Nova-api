@@ -9,11 +9,14 @@ import {
   Post,
 } from '@nestjs/common';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
-import { User } from '../../database/entities/user.entity';
+import type { User } from '../../database/schema';
 import { CardsService } from './cards.service';
 import { CreateCardDto } from './dto/create-card.dto';
 import { UpdateCardDto } from './dto/update-card.dto';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 
+@ApiTags('cards')
+@ApiBearerAuth('JWT')
 @Controller()
 export class CardsController {
   constructor(private readonly cardsService: CardsService) {}

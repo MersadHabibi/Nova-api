@@ -1,84 +1,102 @@
-import { Injectable } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { Inject, Injectable } from '@nestjs/common';
+import { and, eq } from 'drizzle-orm';
 import { WorkspaceRole } from '../../common/enums/workspace-role.enum';
-import { User } from '../../database/entities/user.entity';
-import { WorkspaceMember } from '../../database/entities/workspace-member.entity';
-import { Workspace } from '../../database/entities/workspace.entity';
+import { DRIZZLE, type DrizzleDB } from '../../database/drizzle';
+import { returningOne } from '../../database/returning';
+import {
+  users,
+  workspaceMembers,
+  workspaces,
+  type Workspace,
+  type WorkspaceMember,
+} from '../../database/schema';
 
 @Injectable()
 export class WorkspacesRepository {
-  constructor(
-    @InjectRepository(Workspace)
-    private readonly workspaces: Repository<Workspace>,
-    @InjectRepository(WorkspaceMember)
-    private readonly members: Repository<WorkspaceMember>,
-    private readonly dataSource: DataSource,
-  ) {}
+  constructor(@Inject(DRIZZLE) private readonly db: DrizzleDB) {}
 
   async createWithOwner(userId: number, title: string) {
-    return this.dataSource.transaction(async (manager) => {
-      const workspace = await manager.save(
-        Workspace,
-        manager.create(Workspace, { title }),
+    return this.db.transaction(async (tx) => {
+      const workspace = returningOne(
+        await tx.insert(workspaces).values({ title }).returning(),
       );
-      await manager.save(
-        WorkspaceMember,
-        manager.create(WorkspaceMember, {
-          userId,
-          workspaceId: workspace.id,
-          role: WorkspaceRole.Owner,
-        }),
-      );
+      await tx.insert(workspaceMembers).values({
+        userId,
+        workspaceId: workspace.id,
+        role: WorkspaceRole.Owner,
+      });
       return workspace;
     });
   }
 
   async findById(id: number) {
-    return this.workspaces.findOne({ where: { id } });
+    return (
+      (await this.db.query.workspaces.findFirst({
+        where: eq(workspaces.id, id),
+      })) ?? null
+    );
   }
 
   async findForUser(userId: number) {
-    const memberships = await this.members.find({
-      where: { userId },
-      relations: { workspace: true },
+    const memberships = await this.db.query.workspaceMembers.findMany({
+      where: eq(workspaceMembers.userId, userId),
+      with: { workspace: true },
     });
     return memberships.map((membership) => membership.workspace);
   }
 
   async save(workspace: Workspace) {
-    return this.workspaces.save(workspace);
+    return returningOne(
+      await this.db
+        .update(workspaces)
+        .set({ title: workspace.title })
+        .where(eq(workspaces.id, workspace.id))
+        .returning(),
+    );
   }
 
   async delete(id: number) {
-    await this.workspaces.delete(id);
+    await this.db.delete(workspaces).where(eq(workspaces.id, id));
   }
 
   async findMembers(workspaceId: number) {
-    return this.members.find({
-      where: { workspaceId },
-      relations: { user: true },
+    return this.db.query.workspaceMembers.findMany({
+      where: eq(workspaceMembers.workspaceId, workspaceId),
+      with: { user: true },
     });
   }
 
   async findMemberByUserId(workspaceId: number, userId: number) {
-    return this.members.findOne({
-      where: { workspaceId, userId },
-      relations: { user: true },
-    });
+    return (
+      (await this.db.query.workspaceMembers.findFirst({
+        where: and(
+          eq(workspaceMembers.workspaceId, workspaceId),
+          eq(workspaceMembers.userId, userId),
+        ),
+        with: { user: true },
+      })) ?? null
+    );
   }
 
   async saveMember(member: WorkspaceMember) {
-    return this.members.save(member);
+    return returningOne(
+      await this.db
+        .update(workspaceMembers)
+        .set({ role: member.role })
+        .where(eq(workspaceMembers.id, member.id))
+        .returning(),
+    );
   }
 
   async deleteMember(id: number) {
-    await this.members.delete(id);
+    await this.db.delete(workspaceMembers).where(eq(workspaceMembers.id, id));
   }
 
   async findUserByEmail(email: string) {
-    return this.dataSource.getRepository(User).findOne({
-      where: { email: email.toLowerCase() },
-    });
+    return (
+      (await this.db.query.users.findFirst({
+        where: eq(users.email, email.toLowerCase()),
+      })) ?? null
+    );
   }
 }

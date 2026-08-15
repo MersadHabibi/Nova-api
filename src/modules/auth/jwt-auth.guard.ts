@@ -17,6 +17,12 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
     if (isPublic) {
       return true;
     }
+
+    const { path } = context.switchToHttp().getRequest<{ path: string }>();
+    if (path === '/api' || path === '/api-json' || path.startsWith('/api/')) {
+      return true;
+    }
+
     return super.canActivate(context);
   }
 }

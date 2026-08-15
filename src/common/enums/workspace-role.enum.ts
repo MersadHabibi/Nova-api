@@ -10,3 +10,5 @@ export const INVITABLE_WORKSPACE_ROLES = [
   WorkspaceRole.Admin,
   WorkspaceRole.Member,
 ] as const;
+
+export type InviteRole = 'admin' | 'member';

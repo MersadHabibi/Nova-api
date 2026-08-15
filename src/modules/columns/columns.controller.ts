@@ -8,11 +8,14 @@ import {
   Post,
 } from '@nestjs/common';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
-import { User } from '../../database/entities/user.entity';
+import type { User } from '../../database/schema';
 import { ColumnsService } from './columns.service';
 import { CreateColumnDto } from './dto/create-column.dto';
 import { UpdateColumnDto } from './dto/update-column.dto';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 
+@ApiTags('columns')
+@ApiBearerAuth('JWT')
 @Controller()
 export class ColumnsController {
   constructor(private readonly columnsService: ColumnsService) {}

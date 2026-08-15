@@ -9,13 +9,16 @@ import {
   Post,
 } from '@nestjs/common';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
-import { User } from '../../database/entities/user.entity';
+import type { User } from '../../database/schema';
 import { BoardsService } from './boards.service';
 import { AddBoardMemberDto } from './dto/add-board-member.dto';
 import { CreateBoardDto } from './dto/create-board.dto';
 import { UpdateBoardDto } from './dto/update-board.dto';
 import { UpdateBoardMemberRoleDto } from './dto/update-board-member-role.dto';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 
+@ApiTags('boards')
+@ApiBearerAuth('JWT')
 @Controller()
 export class BoardsController {
   constructor(private readonly boardsService: BoardsService) {}

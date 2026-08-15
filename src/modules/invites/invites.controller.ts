@@ -9,14 +9,17 @@ import {
 } from '@nestjs/common';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
-import { User } from '../../database/entities/user.entity';
+import type { User } from '../../database/schema';
 import {
   CreateBoardEmailInviteDto,
   CreateWorkspaceEmailInviteDto,
 } from './dto/create-email-invite.dto';
 import { CreateInviteLinkDto } from './dto/create-invite-link.dto';
 import { InvitesService } from './invites.service';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 
+@ApiTags('invites')
+@ApiBearerAuth('JWT')
 @Controller()
 export class InvitesController {
   constructor(private readonly invitesService: InvitesService) {}
@@ -78,6 +81,7 @@ export class InvitesController {
   }
 
   @Public()
+  @ApiOperation({ security: [] })
   @Get('invites/:token')
   preview(@Param('token') token: string) {
     return this.invitesService.preview(token);

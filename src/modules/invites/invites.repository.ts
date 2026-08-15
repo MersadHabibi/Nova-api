@@ -1,117 +1,161 @@
-import { Injectable } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, IsNull, MoreThan, Repository } from 'typeorm';
-import { WorkspaceRole } from '../../common/enums/workspace-role.enum';
-import { Board } from '../../database/entities/board.entity';
-import { EmailInvite } from '../../database/entities/email-invite.entity';
-import { InviteLink } from '../../database/entities/invite-link.entity';
-import { WorkspaceMemberBoard } from '../../database/entities/workspace-member-board.entity';
-import { WorkspaceMember } from '../../database/entities/workspace-member.entity';
-import { Workspace } from '../../database/entities/workspace.entity';
+import { Inject, Injectable } from '@nestjs/common';
+import { and, eq, gt, isNull } from 'drizzle-orm';
+import { BoardRole } from '../../common/enums/board-role.enum';
+import {
+  InviteRole,
+  WorkspaceRole,
+} from '../../common/enums/workspace-role.enum';
+import { DRIZZLE, type DrizzleDB } from '../../database/drizzle';
+import { returningOne } from '../../database/returning';
+import {
+  boards,
+  emailInvites,
+  inviteLinks,
+  workspaceMemberBoards,
+  workspaceMembers,
+  workspaces,
+  type EmailInvite,
+  type InviteLink,
+} from '../../database/schema';
 
 @Injectable()
 export class InvitesRepository {
-  constructor(
-    @InjectRepository(EmailInvite)
-    private readonly emailInvites: Repository<EmailInvite>,
-    @InjectRepository(InviteLink)
-    private readonly inviteLinks: Repository<InviteLink>,
-    private readonly dataSource: DataSource,
-  ) {}
+  constructor(@Inject(DRIZZLE) private readonly db: DrizzleDB) {}
 
   findPendingEmailInvite(
     email: string,
     workspaceId: number,
     boardId: number | null,
   ) {
-    return this.emailInvites.findOne({
-      where: {
-        email,
-        workspaceId,
-        boardId: boardId === null ? IsNull() : boardId,
-        acceptedAt: IsNull(),
-        expiresAt: MoreThan(new Date()),
-      },
-    });
+    return this.db.query.emailInvites.findFirst({
+      where: and(
+        eq(emailInvites.email, email),
+        eq(emailInvites.workspaceId, workspaceId),
+        boardId === null
+          ? isNull(emailInvites.boardId)
+          : eq(emailInvites.boardId, boardId),
+        isNull(emailInvites.acceptedAt),
+        gt(emailInvites.expiresAt, new Date()),
+      ),
+    }).then((row) => row ?? null);
   }
 
-  createEmailInvite(data: {
+  async createEmailInvite(data: {
     token: string;
     email: string;
     workspaceId: number;
     boardId: number | null;
-    role: string;
+    role: InviteRole;
     invitedByUserId: number;
     expiresAt: Date;
   }) {
-    return this.emailInvites.save(this.emailInvites.create(data));
+    return returningOne(
+      await this.db.insert(emailInvites).values(data).returning(),
+    );
   }
 
-  findEmailInviteByToken(token: string) {
-    return this.emailInvites.findOne({
-      where: { token },
-      relations: { workspace: true, board: true },
-    });
+  async findEmailInviteByToken(token: string) {
+    return (
+      (await this.db.query.emailInvites.findFirst({
+        where: eq(emailInvites.token, token),
+        with: { workspace: true, board: true },
+      })) ?? null
+    );
   }
 
-  saveEmailInvite(invite: EmailInvite) {
-    return this.emailInvites.save(invite);
+  async saveEmailInvite(invite: EmailInvite) {
+    return returningOne(
+      await this.db
+        .update(emailInvites)
+        .set({
+          acceptedAt: invite.acceptedAt,
+        })
+        .where(eq(emailInvites.id, invite.id))
+        .returning(),
+    );
   }
 
   findActiveLink(workspaceId: number, boardId: number | null) {
-    return this.inviteLinks.findOne({
-      where: {
-        workspaceId,
-        boardId: boardId === null ? IsNull() : boardId,
-        revokedAt: IsNull(),
-      },
-    });
+    return this.db.query.inviteLinks
+      .findFirst({
+        where: and(
+          eq(inviteLinks.workspaceId, workspaceId),
+          boardId === null
+            ? isNull(inviteLinks.boardId)
+            : eq(inviteLinks.boardId, boardId),
+          isNull(inviteLinks.revokedAt),
+        ),
+      })
+      .then((row) => row ?? null);
   }
 
-  findLinkByToken(token: string) {
-    return this.inviteLinks.findOne({
-      where: { token },
-      relations: { workspace: true, board: true },
-    });
+  async findLinkByToken(token: string) {
+    return (
+      (await this.db.query.inviteLinks.findFirst({
+        where: eq(inviteLinks.token, token),
+        with: { workspace: true, board: true },
+      })) ?? null
+    );
   }
 
   async createLink(data: {
     token: string;
     workspaceId: number;
     boardId: number | null;
-    role: string;
+    role: InviteRole;
     createdByUserId: number;
   }) {
     const existing = await this.findActiveLink(data.workspaceId, data.boardId);
     if (existing) {
       existing.revokedAt = new Date();
-      await this.inviteLinks.save(existing);
+      await this.saveLink(existing);
     }
-    return this.inviteLinks.save(this.inviteLinks.create(data));
+    return returningOne(
+      await this.db.insert(inviteLinks).values(data).returning(),
+    );
   }
 
-  saveLink(link: InviteLink) {
-    return this.inviteLinks.save(link);
+  async saveLink(link: InviteLink) {
+    return returningOne(
+      await this.db
+        .update(inviteLinks)
+        .set({ revokedAt: link.revokedAt })
+        .where(eq(inviteLinks.id, link.id))
+        .returning(),
+    );
   }
 
-  findWorkspace(id: number) {
-    return this.dataSource.getRepository(Workspace).findOne({ where: { id } });
+  async findWorkspace(id: number) {
+    return (
+      (await this.db.query.workspaces.findFirst({
+        where: eq(workspaces.id, id),
+      })) ?? null
+    );
   }
 
-  findBoard(id: number) {
-    return this.dataSource.getRepository(Board).findOne({ where: { id } });
+  async findBoard(id: number) {
+    return (
+      (await this.db.query.boards.findFirst({
+        where: eq(boards.id, id),
+      })) ?? null
+    );
   }
 
-  findWorkspaceMember(workspaceId: number, userId: number) {
-    return this.dataSource.getRepository(WorkspaceMember).findOne({
-      where: { workspaceId, userId },
-    });
+  async findWorkspaceMember(workspaceId: number, userId: number) {
+    return (
+      (await this.db.query.workspaceMembers.findFirst({
+        where: and(
+          eq(workspaceMembers.workspaceId, workspaceId),
+          eq(workspaceMembers.userId, userId),
+        ),
+      })) ?? null
+    );
   }
 
   async findWorkspaceMemberByEmail(workspaceId: number, email: string) {
-    const members = await this.dataSource.getRepository(WorkspaceMember).find({
-      where: { workspaceId },
-      relations: { user: true },
+    const members = await this.db.query.workspaceMembers.findMany({
+      where: eq(workspaceMembers.workspaceId, workspaceId),
+      with: { user: true },
     });
     return (
       members.find((member) => member.user.email.toLowerCase() === email) ??
@@ -119,29 +163,40 @@ export class InvitesRepository {
     );
   }
 
-  findBoardMembership(workspaceMemberId: number, boardId: number) {
-    return this.dataSource.getRepository(WorkspaceMemberBoard).findOne({
-      where: { workspaceMemberId, boardId },
-    });
+  async findBoardMembership(workspaceMemberId: number, boardId: number) {
+    return (
+      (await this.db.query.workspaceMemberBoards.findFirst({
+        where: and(
+          eq(workspaceMemberBoards.workspaceMemberId, workspaceMemberId),
+          eq(workspaceMemberBoards.boardId, boardId),
+        ),
+      })) ?? null
+    );
   }
 
   async addWorkspaceMember(
     userId: number,
     workspaceId: number,
-    role: string,
+    role: WorkspaceRole,
   ) {
-    const repo = this.dataSource.getRepository(WorkspaceMember);
-    return repo.save(repo.create({ userId, workspaceId, role }));
+    return returningOne(
+      await this.db
+        .insert(workspaceMembers)
+        .values({ userId, workspaceId, role })
+        .returning(),
+    );
   }
 
   async addBoardMember(
     workspaceMemberId: number,
     boardId: number,
-    role: string,
+    role: BoardRole,
   ) {
-    const repo = this.dataSource.getRepository(WorkspaceMemberBoard);
-    return repo.save(
-      repo.create({ workspaceMemberId, boardId, role }),
+    return returningOne(
+      await this.db
+        .insert(workspaceMemberBoards)
+        .values({ workspaceMemberId, boardId, role })
+        .returning(),
     );
   }
 
@@ -149,39 +204,43 @@ export class InvitesRepository {
     userId: number;
     workspaceId: number;
     boardId: number;
-    boardRole: string;
+    boardRole: BoardRole;
   }) {
-    return this.dataSource.transaction(async (manager) => {
-      const members = manager.getRepository(WorkspaceMember);
-      const memberBoards = manager.getRepository(WorkspaceMemberBoard);
-
-      let membership = await members.findOne({
-        where: { userId: params.userId, workspaceId: params.workspaceId },
+    return this.db.transaction(async (tx) => {
+      let membership = await tx.query.workspaceMembers.findFirst({
+        where: and(
+          eq(workspaceMembers.userId, params.userId),
+          eq(workspaceMembers.workspaceId, params.workspaceId),
+        ),
       });
       if (!membership) {
-        membership = await members.save(
-          members.create({
-            userId: params.userId,
-            workspaceId: params.workspaceId,
-            role: WorkspaceRole.Member,
-          }),
+        membership = returningOne(
+          await tx
+            .insert(workspaceMembers)
+            .values({
+              userId: params.userId,
+              workspaceId: params.workspaceId,
+              role: WorkspaceRole.Member,
+            })
+            .returning(),
         );
       }
 
-      const existingBoard = await memberBoards.findOne({
-        where: { workspaceMemberId: membership.id, boardId: params.boardId },
+      const existingBoard = await tx.query.workspaceMemberBoards.findFirst({
+        where: and(
+          eq(workspaceMemberBoards.workspaceMemberId, membership.id),
+          eq(workspaceMemberBoards.boardId, params.boardId),
+        ),
       });
       if (existingBoard) {
         return { alreadyMember: true as const };
       }
 
-      await memberBoards.save(
-        memberBoards.create({
-          workspaceMemberId: membership.id,
-          boardId: params.boardId,
-          role: params.boardRole,
-        }),
-      );
+      await tx.insert(workspaceMemberBoards).values({
+        workspaceMemberId: membership.id,
+        boardId: params.boardId,
+        role: params.boardRole,
+      });
       return { alreadyMember: false as const };
     });
   }

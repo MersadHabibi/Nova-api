@@ -1,15 +1,21 @@
 import {
   ForbiddenException,
+  Inject,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { and, eq } from 'drizzle-orm';
 import { BoardRole } from '../../common/enums/board-role.enum';
 import { WorkspaceRole } from '../../common/enums/workspace-role.enum';
-import { Board } from '../../database/entities/board.entity';
-import { WorkspaceMemberBoard } from '../../database/entities/workspace-member-board.entity';
-import { WorkspaceMember } from '../../database/entities/workspace-member.entity';
+import { DRIZZLE, type DrizzleDB } from '../../database/drizzle';
+import {
+  boards,
+  workspaceMemberBoards,
+  workspaceMembers,
+  type Board,
+  type WorkspaceMember,
+  type WorkspaceMemberBoard,
+} from '../../database/schema';
 
 export type BoardAccess = {
   board: Board;
@@ -21,21 +27,21 @@ export type BoardAccess = {
 
 @Injectable()
 export class AccessService {
-  constructor(
-    @InjectRepository(WorkspaceMember)
-    private readonly members: Repository<WorkspaceMember>,
-    @InjectRepository(WorkspaceMemberBoard)
-    private readonly memberBoards: Repository<WorkspaceMemberBoard>,
-    @InjectRepository(Board)
-    private readonly boards: Repository<Board>,
-  ) {}
+  constructor(@Inject(DRIZZLE) private readonly db: DrizzleDB) {}
 
-  isWorkspaceAdmin(role: string) {
+  isWorkspaceAdmin(role: WorkspaceRole) {
     return role === WorkspaceRole.Owner || role === WorkspaceRole.Admin;
   }
 
   async getWorkspaceMembership(userId: number, workspaceId: number) {
-    return this.members.findOne({ where: { userId, workspaceId } });
+    return (
+      (await this.db.query.workspaceMembers.findFirst({
+        where: and(
+          eq(workspaceMembers.userId, userId),
+          eq(workspaceMembers.workspaceId, workspaceId),
+        ),
+      })) ?? null
+    );
   }
 
   async requireWorkspaceMember(userId: number, workspaceId: number) {
@@ -66,7 +72,10 @@ export class AccessService {
     userId: number,
     boardId: number,
   ): Promise<BoardAccess | null> {
-    const board = await this.boards.findOne({ where: { id: boardId } });
+    const board =
+      (await this.db.query.boards.findFirst({
+        where: eq(boards.id, boardId),
+      })) ?? null;
     if (!board) {
       return null;
     }
@@ -79,9 +88,13 @@ export class AccessService {
       return null;
     }
 
-    const boardMembership = await this.memberBoards.findOne({
-      where: { workspaceMemberId: workspaceMember.id, boardId },
-    });
+    const boardMembership =
+      (await this.db.query.workspaceMemberBoards.findFirst({
+        where: and(
+          eq(workspaceMemberBoards.workspaceMemberId, workspaceMember.id),
+          eq(workspaceMemberBoards.boardId, boardId),
+        ),
+      })) ?? null;
 
     const canManageBoard =
       this.isWorkspaceAdmin(workspaceMember.role) ||

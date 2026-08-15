@@ -1,86 +1,112 @@
-import { Injectable } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { Inject, Injectable } from '@nestjs/common';
+import { and, eq } from 'drizzle-orm';
 import { BoardRole } from '../../common/enums/board-role.enum';
-import { Board } from '../../database/entities/board.entity';
-import { User } from '../../database/entities/user.entity';
-import { WorkspaceMemberBoard } from '../../database/entities/workspace-member-board.entity';
-import { WorkspaceMember } from '../../database/entities/workspace-member.entity';
+import { DRIZZLE, type DrizzleDB } from '../../database/drizzle';
+import { returningOne } from '../../database/returning';
+import {
+  boards,
+  users,
+  workspaceMemberBoards,
+  workspaceMembers,
+  type Board,
+  type WorkspaceMemberBoard,
+} from '../../database/schema';
 
 @Injectable()
 export class BoardsRepository {
-  constructor(
-    @InjectRepository(Board)
-    private readonly boards: Repository<Board>,
-    @InjectRepository(WorkspaceMemberBoard)
-    private readonly memberBoards: Repository<WorkspaceMemberBoard>,
-    private readonly dataSource: DataSource,
-  ) {}
+  constructor(@Inject(DRIZZLE) private readonly db: DrizzleDB) {}
 
   async createWithAdmin(
     workspaceId: number,
     title: string,
     workspaceMemberId: number,
   ) {
-    return this.dataSource.transaction(async (manager) => {
-      const board = await manager.save(
-        Board,
-        manager.create(Board, { workspaceId, title }),
+    return this.db.transaction(async (tx) => {
+      const board = returningOne(
+        await tx.insert(boards).values({ workspaceId, title }).returning(),
       );
-      await manager.save(
-        WorkspaceMemberBoard,
-        manager.create(WorkspaceMemberBoard, {
-          workspaceMemberId,
-          boardId: board.id,
-          role: BoardRole.Admin,
-        }),
-      );
+      await tx.insert(workspaceMemberBoards).values({
+        workspaceMemberId,
+        boardId: board.id,
+        role: BoardRole.Admin,
+      });
       return board;
     });
   }
 
   async findById(id: number) {
-    return this.boards.findOne({ where: { id } });
+    return (
+      (await this.db.query.boards.findFirst({
+        where: eq(boards.id, id),
+      })) ?? null
+    );
   }
 
   async findDetail(id: number) {
-    return this.boards.findOne({
-      where: { id },
-      relations: { columns: { cards: true } },
-    });
+    return (
+      (await this.db.query.boards.findFirst({
+        where: eq(boards.id, id),
+        with: {
+          columns: {
+            with: { cards: true },
+          },
+        },
+      })) ?? null
+    );
   }
 
   async findByWorkspace(workspaceId: number) {
-    return this.boards.find({ where: { workspaceId } });
+    return this.db.query.boards.findMany({
+      where: eq(boards.workspaceId, workspaceId),
+    });
   }
 
   async findAccessibleBoardIds(workspaceMemberId: number) {
-    const rows = await this.memberBoards.find({
-      where: { workspaceMemberId },
+    const rows = await this.db.query.workspaceMemberBoards.findMany({
+      where: eq(workspaceMemberBoards.workspaceMemberId, workspaceMemberId),
     });
     return rows.map((row) => row.boardId);
   }
 
   async save(board: Board) {
-    return this.boards.save(board);
+    return returningOne(
+      await this.db
+        .update(boards)
+        .set({ title: board.title })
+        .where(eq(boards.id, board.id))
+        .returning(),
+    );
   }
 
   async delete(id: number) {
-    await this.boards.delete(id);
+    await this.db.delete(boards).where(eq(boards.id, id));
   }
 
   async findMembers(boardId: number) {
-    return this.memberBoards.find({
-      where: { boardId },
-      relations: { workspaceMember: { user: true } },
+    return this.db.query.workspaceMemberBoards.findMany({
+      where: eq(workspaceMemberBoards.boardId, boardId),
+      with: {
+        workspaceMember: {
+          with: { user: true },
+        },
+      },
     });
   }
 
   async findMember(boardId: number, workspaceMemberId: number) {
-    return this.memberBoards.findOne({
-      where: { boardId, workspaceMemberId },
-      relations: { workspaceMember: { user: true } },
-    });
+    return (
+      (await this.db.query.workspaceMemberBoards.findFirst({
+        where: and(
+          eq(workspaceMemberBoards.boardId, boardId),
+          eq(workspaceMemberBoards.workspaceMemberId, workspaceMemberId),
+        ),
+        with: {
+          workspaceMember: {
+            with: { user: true },
+          },
+        },
+      })) ?? null
+    );
   }
 
   async addMember(
@@ -88,31 +114,50 @@ export class BoardsRepository {
     boardId: number,
     role: BoardRole,
   ) {
-    const row = this.memberBoards.create({
-      workspaceMemberId,
-      boardId,
-      role,
-    });
-    return this.memberBoards.save(row);
+    return returningOne(
+      await this.db
+        .insert(workspaceMemberBoards)
+        .values({
+          workspaceMemberId,
+          boardId,
+          role,
+        })
+        .returning(),
+    );
   }
 
   async saveMember(member: WorkspaceMemberBoard) {
-    return this.memberBoards.save(member);
+    return returningOne(
+      await this.db
+        .update(workspaceMemberBoards)
+        .set({ role: member.role })
+        .where(eq(workspaceMemberBoards.id, member.id))
+        .returning(),
+    );
   }
 
   async deleteMember(id: number) {
-    await this.memberBoards.delete(id);
+    await this.db
+      .delete(workspaceMemberBoards)
+      .where(eq(workspaceMemberBoards.id, id));
   }
 
   async findUserByEmail(email: string) {
-    return this.dataSource.getRepository(User).findOne({
-      where: { email: email.toLowerCase() },
-    });
+    return (
+      (await this.db.query.users.findFirst({
+        where: eq(users.email, email.toLowerCase()),
+      })) ?? null
+    );
   }
 
   async findWorkspaceMember(workspaceId: number, userId: number) {
-    return this.dataSource.getRepository(WorkspaceMember).findOne({
-      where: { workspaceId, userId },
-    });
+    return (
+      (await this.db.query.workspaceMembers.findFirst({
+        where: and(
+          eq(workspaceMembers.workspaceId, workspaceId),
+          eq(workspaceMembers.userId, userId),
+        ),
+      })) ?? null
+    );
   }
 }

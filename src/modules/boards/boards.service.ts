@@ -5,9 +5,12 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Board } from '../../database/entities/board.entity';
-import { User } from '../../database/entities/user.entity';
-import { WorkspaceMemberBoard } from '../../database/entities/workspace-member-board.entity';
+import type {
+  Board,
+  BoardWithColumns,
+  User,
+  WorkspaceMemberBoardWithUser,
+} from '../../database/schema';
 import { AccessService } from '../access/access.service';
 import { AddBoardMemberDto } from './dto/add-board-member.dto';
 import { CreateBoardDto } from './dto/create-board.dto';
@@ -102,9 +105,13 @@ export class BoardsService {
       boardId,
       dto.role,
     );
-    member.workspaceMember = workspaceMember;
-    member.workspaceMember.user = targetUser;
-    return this.toBoardMemberResponse(member);
+    return this.toBoardMemberResponse({
+      ...member,
+      workspaceMember: {
+        ...workspaceMember,
+        user: targetUser,
+      },
+    });
   }
 
   async updateMemberRole(
@@ -166,7 +173,7 @@ export class BoardsService {
     };
   }
 
-  private toBoardDetail(board: Board) {
+  private toBoardDetail(board: BoardWithColumns) {
     const columns = [...(board.columns ?? [])].sort(
       (a, b) => a.position - b.position,
     );
@@ -190,7 +197,7 @@ export class BoardsService {
     };
   }
 
-  private toBoardMemberResponse(member: WorkspaceMemberBoard) {
+  private toBoardMemberResponse(member: WorkspaceMemberBoardWithUser) {
     return {
       userId: member.workspaceMember.userId,
       role: member.role,

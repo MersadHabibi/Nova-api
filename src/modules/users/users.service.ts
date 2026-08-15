@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { User } from '../../database/entities/user.entity';
+import type { User } from '../../database/schema';
 import { UsersRepository } from './users.repository';
 
 export function toPublicUser(user: Pick<User, 'id' | 'email' | 'username'>) {

@@ -5,7 +5,12 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { randomBytes } from 'crypto';
-import { User } from '../../database/entities/user.entity';
+import { BoardRole } from '../../common/enums/board-role.enum';
+import {
+  InviteRole,
+  WorkspaceRole,
+} from '../../common/enums/workspace-role.enum';
+import type { User } from '../../database/schema';
 import { AccessService } from '../access/access.service';
 import {
   CreateBoardEmailInviteDto,
@@ -227,14 +232,14 @@ export class InvitesService {
     userId: number;
     workspaceId: number;
     boardId: number | null;
-    role: string;
+    role: InviteRole;
   }) {
     if (params.boardId) {
       const result = await this.invitesRepository.acceptBoardInvite({
         userId: params.userId,
         workspaceId: params.workspaceId,
         boardId: params.boardId,
-        boardRole: params.role,
+        boardRole: this.toBoardRole(params.role),
       });
       if (result.alreadyMember) {
         throw new ConflictException('User is already a board member');
@@ -252,8 +257,16 @@ export class InvitesService {
     await this.invitesRepository.addWorkspaceMember(
       params.userId,
       params.workspaceId,
-      params.role,
+      this.toWorkspaceRole(params.role),
     );
+  }
+
+  private toWorkspaceRole(role: InviteRole) {
+    return role === 'admin' ? WorkspaceRole.Admin : WorkspaceRole.Member;
+  }
+
+  private toBoardRole(role: InviteRole) {
+    return role === 'admin' ? BoardRole.Admin : BoardRole.Member;
   }
 
   private createToken() {
